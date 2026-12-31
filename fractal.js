@@ -28,8 +28,10 @@
 
   // ---------- reference orbit ----------
   let ref = null;
-  const newRef = v => ({ x: v.x, y: v.y, P: v.P, zx: 0n, zy: 0n, n: 0, done: false, sent: 0,
-    z: new Float32Array(TW * TH * 4), T: new Float64Array(TW * TH), ax: new Float64Array(TW * TH), ay: new Float64Array(TW * TH), ae: new Int32Array(TW * TH) });
+  const newRef = (v, old) => {
+    const f = n => new Float64Array(n), N = TW * TH, b = old || { z: new Float32Array(N * 4), T: f(N), ax: f(N), ay: f(N), ae: new Int32Array(N) };
+    return { x: v.x, y: v.y, P: v.P, zx: 0n, zy: 0n, n: 0, done: false, sent: 0, z: b.z, T: b.T, ax: b.ax, ay: b.ay, ae: b.ae };
+  };
   const small = (r) => {                                  // a value very near zero, as mantissa + exponent
     const a = r.zx < 0n ? -r.zx : r.zx, b = r.zy < 0n ? -r.zy : r.zy, m = a > b ? a : b;
     if (m === 0n) return [0, 0, 0];
@@ -157,29 +159,35 @@
   };
 
   // ---------- rendering, a few tiles at a time so the fingers never wait ----------
-  let job = null, maxI = 400, probedE = null, budget = 60000, fence = null, fenceAt = 0, force = null;
+  let auto = null, turn = '', job = null, maxI = 400, probedE = null, budget = 60000, fence = null, fenceAt = 0, force = null;
   const TILE = 64;
   // Colour bands: kept as they are while zooming, and re-spaced only when a place shows far too few or too many.
   // The middle colour stays the same, so the change is gentle.
   let tone = { d: 1.38, m: 0, p: 0 };
   const retone = ns => {
     const q = f => Math.sqrt(ns[Math.floor((ns.length - 1) * f)] + .5), spread = Math.max(.002, q(.9) - q(.1)), bands = tone.d * spread;
-    if (ns.length < 60 || q(.9) ** 2 - q(.1) ** 2 < 3 || (bands > 2.5 && bands < 15)) return;
+    if (ns.length < 60 || q(.9) ** 2 - q(.1) ** 2 < 3 || (bands > 2.5 && bands < 11)) return;
     const m = q(.5), t = (tone.d * (m - tone.m) + tone.p) % 6;
-    tone = { d: Math.min(800, 7 / spread), m, p: (t + 6) % 6 };
+    tone = { d: Math.min(800, 5 / spread), m, p: (t + 6) % 6 };
   };
   // Where the detail is, so that a pinch into an empty patch still ends up at the edge of the fractal.
   let spots = null;
   const spot = (v, px, w, h) => {
     const at = (x, y) => { const i = (y * w + x) * 4; return px[i + 3] ? px[i] + px[i + 1] * 256 + px[i + 2] * 65536 : -1; };
-    const all = [], half = Math.min(w, h) / 2; let most = 0;
+    const all = [], half = Math.min(w, h) / 2, calm = new Float64Array(w * h).fill(1e9); let most = 0;
     for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
       const a = at(x, y); let d = 0;
       for (const b of [at(x + 1, y), at(x, y + 1)]) if (a >= 0 && b >= 0) d = Math.max(d, Math.abs(a - b)); else if (a >= 0 || b >= 0) d = 1e9;
       if (d < 1e9) most = Math.max(most, d);
+      calm[y * w + x] = d;
       all.push([(x + 1 - w / 2) / half, (y + 1 - h / 2) / half, d]);
     }
-    const list = all.filter(p => p[2] >= Math.max(3, .3 * most));
+    const edge = Math.max(3, Math.min(.3 * most, 60)), list = all.filter(p => p[2] >= edge);
+    for (const p of list) {                               // share of calm background around it: that is what makes it an edge, and not the middle of a crowd
+      const cx = Math.round(p[0] * half + w / 2 - 1), cy = Math.round(p[1] * half + h / 2 - 1); let out = 0, n = 0;
+      for (let y = Math.max(0, cy - 2); y <= Math.min(h - 1, cy + 2); y++) for (let x = Math.max(0, cx - 2); x <= Math.min(w - 1, cx + 2); x++) { n++; if (at(x, y) >= 0 && calm[y * w + x] < edge) out++; }
+      p[2] = out / n;
+    }
     if (list.length) spots = { v, list };                 // an empty view keeps the places known from before
   };
   const ceiling = E => Math.min(CAP, Math.round(3000 + 400 * Math.max(0, -E)));   // some edges would ask for iterations without end
@@ -203,13 +211,15 @@
     gl.uniform2f(u.res, l.w, l.h); gl.uniform2f(u.rc, toNum(ref.x, ref.P, 0), toNum(ref.y, ref.P, 0)); gl.uniform2f(u.jit, jit[0], jit[1]); gl.uniform1i(u.probe, probe ? 1 : 0); gl.uniform3fv(u.pal, PALS[pal]); gl.uniform3f(u.tone, tone.d, tone.m, tone.p);
   };
   const JIT = [[0, 0], [.25, -.375], [-.375, .25], [.375, .375], [-.25, -.25], [0, .45]];
+  const want = () => auto ? Math.min(1, Math.sqrt(4.5e5 / (W * H))) : 1;       // riding by itself: fewer pixels, more pictures
   const start = kind => {
+    if (kind === 'hi') { const q = want(), w = Math.round(W * q), h = Math.round(H * q); if (L.next.w !== w || L.next.h !== h) { gl.deleteTexture(L.next.tex); gl.deleteFramebuffer(L.next.fbo); L.next = layer(w, h); } }
     const l = L[{ low: 'low2', hi: 'next', aa: 'hi' }[kind]], v = kind === 'aa' ? l.view : { ...view }, tiles = [];
     for (let y = 0; y < l.h; y += TILE) for (let x = 0; x < l.w; x += TILE) tiles.push([x, y]);
     tiles.sort((a, b) => Math.hypot(b[0] - l.w / 2, b[1] - l.h / 2) - Math.hypot(a[0] - l.w / 2, a[1] - l.h / 2)); // centre last = drawn first by pop()
     job = { kind, l, v, ver: kind === 'aa' ? l.ver : ver, tiles, begun: false };
   };
-  const moved = j => { const d = diff(j.v, view, view.E); return Math.abs(j.v.E - view.E) > .9 || Math.hypot(...d) > .8; };
+  const moved = j => { const d = diff(j.v, view, view.E); return Math.abs(j.v.E - view.E) > (auto ? 2.5 : .9) || Math.hypot(...d) > (auto ? 3 : .8); };
   const work = () => {
     if (fence) {
       const s = gl.clientWaitSync(fence, gl.SYNC_FLUSH_COMMANDS_BIT, 0), t = performance.now() - fenceAt;
@@ -219,11 +229,12 @@
     }
     if (job && job.ver !== ver && (job.kind === 'aa' || (job.kind === 'hi' && moved(job)))) { if (job.kind === 'hi') L.next.view = null; job = null; }
     if (!job) {
-      if (L.low.ver !== ver) start('low'); else if (L.hi.ver !== ver) start('hi'); else if (L.hi.n < JIT.length) start('aa'); else return;
+      const sharp = L.hi.ver !== ver || L.hi.w !== Math.round(W * want());
+      if (L.low.ver !== ver && !(sharp && turn === 'low')) start('low'); else if (sharp) start('hi'); else if (L.hi.n < JIT.length) start('aa'); else return;
     }
-    const j = job, { l, v } = j;
+    const j = job, { l, v } = j; turn = j.kind;
     if (!j.begun) {
-      if (!ref || ref.P < -v.E + 60 || Math.hypot(...diff(v, ref, v.E)) > 3) { ref = newRef(v); probedE = null; }
+      if (!ref || ref.P < -v.E + 60 || Math.hypot(...diff(v, ref, v.E)) > 3) { ref = newRef(v, ref); probedE = null; }
       const look = probedE === null || Math.abs(probedE - v.E) > .5;
       if (!extend(ref, (look ? limit(v.E) : maxI) + 2, 7)) return;
       if (look) {                                         // a tiny look tells how many iterations this place needs
@@ -313,8 +324,52 @@
     if (k) move(w, h, w + k[0], h + k[1], 1); else if (e.key === '+' || e.key === '=') dive(w, h, 2); else if (e.key === '-') dive(w, h, .5); else return;
     e.preventDefault(); hide();
   });
-  $('home').addEventListener('click', () => { glide = null; ref = null; spots = null; tone = { d: 1.38, m: 0, p: 0 }; home(); });
+  $('home').addEventListener('click', () => restart());
   $('colors').addEventListener('click', () => { pal = (pal + 1) % PALS.length; ver++; job = null; });
+
+  // ---------- by itself: rides the edge, a new way every time ----------
+  let speed = 1;
+  const place = (x, y) => ({ x: view.x + toBig(x, view.E, view.P), y: view.y + toBig(y, view.E, view.P), P: view.P });
+  const aim = () => {
+    const o = diff(spots.v, view, view.E), k = 2 ** (spots.v.E - view.E), u = Math.min(innerWidth, innerHeight), X = innerWidth / u * .85, Y = innerHeight / u * .7;
+    const all = spots.list.map(p => [o[0] + p[0] * k, o[1] + p[1] * k, p[2]]), seen = all.filter(p => Math.abs(p[0]) < X && Math.abs(p[1]) < Y);
+    const was = auto.to && diff(auto.to, view, view.E), nearest = (l, c) => l.reduce((a, b) => Math.hypot(b[0] - c[0], b[1] - c[1]) < Math.hypot(a[0] - c[0], a[1] - c[1]) ? b : a);
+    let to;
+    if (!was || auto.turn - view.E > 2.5) {               // choose a new way, at random, where fractal meets background
+      const reach = was ? seen.filter(p => Math.hypot(p[0], p[1]) < .75) : seen, good = reach.filter(p => p[2] > .3 && p[2] < .9), from = good.length ? good : reach.length ? [...reach].sort((a, b) => b[2] - a[2]).slice(0, 5) : seen;
+      to = from.length ? from[Math.floor(Math.random() * from.length)] : nearest(all, [0, 0]); auto.turn = view.E;
+    } else {                                              // stay on the same edge, now that it is seen more finely
+      const fine = seen.filter(p => p[2] > .2); to = nearest(fine.length ? fine : seen.length ? seen : all, was);
+    }
+    auto.to = place(to[0], to[1]); auto.spots = spots;
+  };
+  const ride = now => {
+    const dt = Math.min(.05, Math.max(0, now - auto.last) / 1000); auto.last = now;
+    if (fingers.size) { auto.to = null; auto.mark = now; auto.markE = view.E; return; }
+    if (!spots) return;
+    if (!auto.to || auto.spots !== spots) aim();
+    auto.go = Math.min(1, auto.go + dt);
+    // never faster than the picture can follow, so it stays sharp
+    const blur = L.hi.view ? L.hi.view.E - view.E : 0;
+    const v = speed * auto.go * Math.min(1, Math.max(0, (2.3 - blur) / 1.2)), d = diff(auto.to, view, view.E), q = 1 - Math.exp(-dt * (.5 + 1.6 * v));
+    const E = view.E - v * dt; view.E = E; sync();
+    view.x += toBig(d[0] * q, E, view.P); view.y += toBig(d[1] * q, E, view.P); ver++;
+    if (now - auto.mark > 9000) {                         // too heavy to go on from here: a fresh dive from the top
+      if (auto.markE - view.E < .25 * Math.min(1, speed)) restart();
+      auto.mark = now; auto.markE = view.E;
+    }
+  };
+  const restart = () => { glide = null; ref = null; spots = null; tone = { d: 1.38, m: 0, p: 0 }; home(); if (auto) { auto.to = null; auto.go = 0; auto.mark = performance.now(); auto.markE = view.E; } };
+  const setAuto = on => {
+    glide = null; auto = on ? { to: null, spots: null, turn: view.E, go: 0, last: performance.now(), mark: performance.now(), markE: view.E } : null;
+    $('auto').textContent = on ? 'עצור' : 'אוטומטי'; $('auto').setAttribute('aria-pressed', on); $('pace').hidden = !on; if (on) hide();
+  };
+  $('auto').addEventListener('click', () => setAuto(!auto));
+  const pace = $('speed');
+  const read = () => { speed = 2 ** +pace.value; $('rate').textContent = 'פי ' + (2 ** speed).toFixed(speed < 3 ? 1 : 0) + ' בשנייה'; };
+  pace.addEventListener('input', () => { read(); try { localStorage.setItem('fractal-speed', pace.value); } catch {} });
+  try { pace.value = localStorage.getItem('fractal-speed') ?? pace.value; } catch {}
+  read();
 
   const label = () => {
     const l = (START.E - view.E) * Math.log10(2);
@@ -329,6 +384,7 @@
       const s = Math.sign(glide.left) * Math.min(Math.abs(glide.left), 5 * Math.min(.05, Math.max(0, now - glide.last) / 1000)); glide.last = now; glide.left -= s;
       move(glide.x, glide.y, glide.x, glide.y, 2 ** s); if (!glide.left) glide = null;
     }
+    if (auto && !glide) ride(now);
     work(); paint();
     if (seen !== ver) { seen = ver; label(); }
   };
@@ -340,5 +396,5 @@
     addEventListener('resize', size);
     requestAnimationFrame(frame);
   }
-  if (self.__test) self.__test({ set: (x, y, P, E, f) => { view = { x, y, P, E }; force = f; ref = null; ver++; sync(); }, idle: () => !job && !fence && L.hi.ver === ver && L.hi.n >= JIT.length, info: () => ({ maxI, refN: ref && ref.n, E: view.E, P: view.P, budget: Math.round(budget) }) });
+  if (self.__test) self.__test({ set: (x, y, P, E, f) => { view = { x, y, P, E }; force = f; ref = null; ver++; sync(); }, dive: () => ({ auto: !!auto, blur: L.hi.view && L.hi.view.E - view.E }), idle: () => !job && !fence && L.hi.ver === ver && L.hi.n >= JIT.length, info: () => ({ maxI, refN: ref && ref.n, E: view.E, P: view.P, budget: Math.round(budget) }) });
 }

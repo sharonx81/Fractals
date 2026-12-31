@@ -3,8 +3,8 @@
 A Mandelbrot fractal you can pinch into without end: new shapes keep appearing at every depth.
 <br>פרקטל מנדלברוט שאפשר לצבוט ולצלול לתוכו בלי סוף: בכל עומק מופיעות צורות חדשות.
 
-**Current version: 1.0**
-<br>**גרסה נוכחית: 1.0**
+**Current version: 1.1**
+<br>**גרסה נוכחית: 1.1**
 
 Pinch to zoom, drag to move, double-tap to dive. On a computer: wheel, mouse and the arrow, plus and minus keys.
 <br>צביטה לזום, גרירה להזזה, הקשה כפולה לצלילה. במחשב: גלגלת, עכבר ומקשי החצים, פלוס ומינוס.
@@ -24,6 +24,11 @@ Every version stays in a branch of its own, so it is always possible to go back 
 <br>כל גרסה נשמרת בענף משלה, כך שתמיד אפשר לחזור אליה.
 
 ## Changelog / יומן שינויים
+
+### 1.1 (2026-12-31)
+
+- Auto mode: dives by itself along the edge between the fractal and the background, a random way every time, with a slider for the zoom speed.
+  <br>מצב אוטומטי: צולל לבד לאורך הקצה שבין הפרקטל לרקע, בכל פעם בדרך אקראית אחרת, עם סליידר למהירות הזום.
 
 ### 1.0 (2026-12-31)
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>פרקטל אינסופי</title>
-<meta name="claude:search" content="A full-screen Mandelbrot fractal explorer in Hebrew. Pinch with two fingers to zoom in without end, drag with one finger to move, double-tap to dive. New spirals and tiny copies of the shape keep appearing, in vivid colours with several palettes. Also: infinite zoom, deep zoom, fractal viewer.">
+<meta name="claude:search" content="A full-screen Mandelbrot fractal explorer in Hebrew. Pinch with two fingers to zoom in without end, drag with one finger to move, double-tap to dive, or press Auto and it rides the edge of the fractal by itself along a random path, with a speed slider. New spirals and tiny copies of the shape keep appearing, in vivid colours with several palettes. Also: infinite zoom, deep zoom, fractal viewer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700&display=swap">
 <style>
@@ -17,19 +17,25 @@ canvas:focus-visible{outline:3px solid #fff;outline-offset:-3px}
 #depth{position:fixed;top:14px;right:14px;padding:6px 14px;border-radius:99px;font-weight:700;pointer-events:none;font-variant-numeric:tabular-nums}
 #hint{position:fixed;inset-inline:0;bottom:88px;width:fit-content;max-width:calc(100% - 32px);margin:auto;padding:10px 18px;border-radius:18px;text-align:center;pointer-events:none;transition:opacity .5s}
 #hint.off{opacity:0}
-nav{position:fixed;inset-inline:0;bottom:18px;display:flex;gap:10px;justify-content:center;pointer-events:none}
-nav button{pointer-events:auto;min-height:48px;padding:0 20px;border:1.5px solid rgb(255 255 255/.5);border-radius:99px;color:#fff;font:700 16px/1 Rubik,Arial,sans-serif;cursor:pointer;touch-action:manipulation}
-nav button:active{background:#fff;color:#0a0420}
+nav{position:fixed;inset-inline:0;bottom:18px;display:flex;gap:8px;justify-content:center;pointer-events:none}
+nav button{pointer-events:auto;min-height:48px;padding:0 18px;border:1.5px solid rgb(255 255 255/.5);border-radius:99px;color:#fff;font:700 16px/1 Rubik,Arial,sans-serif;cursor:pointer;touch-action:manipulation}
+nav button:active,nav button[aria-pressed=true]{background:#fff;color:#0a0420}
 nav button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 small{position:fixed;top:21px;left:16px;font-size:13px;pointer-events:none;text-shadow:0 0 4px #0a0420,0 0 4px #0a0420}
+#pace{position:fixed;inset-inline:0;bottom:80px;width:min(340px,calc(100% - 32px));margin:auto;padding:10px 18px 6px;border-radius:18px;background:rgb(10 4 32/.72)}
+#pace[hidden]{display:none}
+#pace div{display:flex;justify-content:space-between}
+input{display:block;width:100%;height:40px;margin:0;accent-color:#ffb01f;touch-action:none;cursor:pointer}
+input:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
 </style>
 </head>
 <body>
 <canvas id="cv" tabindex="0" role="img" aria-label="פרקטל מנדלברוט. צביטה או גלגלת לזום, גרירה להזזה, מקשי פלוס ומינוס לזום"></canvas>
 <div id="depth" dir="ltr">×1</div>
-<small>גרסה 1.0</small>
+<small>גרסה 1.1</small>
 <div id="hint">צובטים עם שתי אצבעות כדי לצלול, ומזיזים עם אצבע אחת</div>
-<nav><button id="colors" type="button">צבעים</button><button id="home" type="button">מהתחלה</button></nav>
+<div id="pace" hidden><div><label for="speed">מהירות הזום</label><span id="rate"></span></div><input id="speed" type="range" min="-3" max="2.3" step="0.05" value="0"></div>
+<nav><button id="auto" type="button" aria-pressed="false">אוטומטי</button><button id="colors" type="button">צבעים</button><button id="home" type="button">מהתחלה</button></nav>
 <script src="fractal.js"></script>
 </body>
 </html>
