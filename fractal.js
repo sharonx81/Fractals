@@ -159,7 +159,7 @@
   };
 
   // ---------- rendering, a few tiles at a time so the fingers never wait ----------
-  let auto = null, turn = '', job = null, maxI = 400, probedE = null, budget = 60000, fence = null, fenceAt = 0, force = null;
+  let ending = null, auto = null, turn = '', job = null, maxI = 400, probedE = null, budget = 60000, fence = null, fenceAt = 0, force = null;
   const TILE = 64;
   // Colour bands: kept as they are while zooming, and re-spaced only when a place shows far too few or too many.
   // The middle colour stays the same, so the change is gentle.
@@ -211,7 +211,14 @@
     gl.uniform2f(u.res, l.w, l.h); gl.uniform2f(u.rc, toNum(ref.x, ref.P, 0), toNum(ref.y, ref.P, 0)); gl.uniform2f(u.jit, jit[0], jit[1]); gl.uniform1i(u.probe, probe ? 1 : 0); gl.uniform3fv(u.pal, PALS[pal]); gl.uniform3f(u.tone, tone.d, tone.m, tone.p);
   };
   const JIT = [[0, 0], [.25, -.375], [-.375, .25], [.375, .375], [-.25, -.25], [0, .45]];
-  const want = () => auto ? Math.min(1, Math.sqrt(4.5e5 / (W * H))) : 1;       // riding by itself: fewer pixels, more pictures
+  // Riding by itself: as many pixels as this device can draw before the view has moved on by about one doubling.
+  let pxPerMs = 1500, grade = 1;
+  const want = () => {
+    if (!auto) return 1;
+    const px = Math.min(4.5e5, pxPerMs * Math.min(450, 900 / speed)), q = Math.sqrt(px / (W * H));
+    if (q < grade * .8 || q > grade * 1.3) grade = Math.max(.2, Math.min(1, q));
+    return grade;
+  };
   const start = kind => {
     if (kind === 'hi') { const q = want(), w = Math.round(W * q), h = Math.round(H * q); if (L.next.w !== w || L.next.h !== h) { gl.deleteTexture(L.next.tex); gl.deleteFramebuffer(L.next.fbo); L.next = layer(w, h); } }
     const l = L[{ low: 'low2', hi: 'next', aa: 'hi' }[kind]], v = kind === 'aa' ? l.view : { ...view }, tiles = [];
@@ -225,11 +232,12 @@
       const s = gl.clientWaitSync(fence, gl.SYNC_FLUSH_COMMANDS_BIT, 0), t = performance.now() - fenceAt;
       if (s === gl.TIMEOUT_EXPIRED && t < 4000) return;
       gl.deleteSync(fence); fence = null;
+      if (ending) { pxPerMs = .5 * pxPerMs + .5 * ending.px / Math.max(4, performance.now() - ending.at); ending = null; }
       budget = Math.min(4e6, Math.max(TILE * TILE, budget * (t < 24 ? 1.6 : t > 60 ? .5 : 1)));
     }
     if (job && job.ver !== ver && (job.kind === 'aa' || (job.kind === 'hi' && moved(job)))) { if (job.kind === 'hi') L.next.view = null; job = null; }
     if (!job) {
-      const sharp = L.hi.ver !== ver || L.hi.w !== Math.round(W * want());
+      const sharp = L.hi.ver !== ver || (!auto && L.hi.w !== W);
       if (L.low.ver !== ver && !(sharp && turn === 'low')) start('low'); else if (sharp) start('hi'); else if (L.hi.n < JIT.length) start('aa'); else return;
     }
     const j = job, { l, v } = j; turn = j.kind;
@@ -245,7 +253,7 @@
         probedE = v.E; spot(v, px, w, h);
         if (!extend(ref, maxI + 2, 1e9)) return;
       }
-      j.max = maxI; j.begun = true;
+      j.max = maxI; j.begun = true; j.at = performance.now();
       if (j.kind !== 'aa') { l.view = v; l.ver = -1; l.n = 0; gl.bindFramebuffer(gl.FRAMEBUFFER, l.fbo); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     }
     setup(v, l, j.max, j.kind === 'aa' ? JIT[l.n] : [0, 0], false);
@@ -257,6 +265,7 @@
     if (!j.tiles.length) {
       if (j.kind === 'aa') l.n++;
       else { l.ver = j.ver; l.n = 1; if (j.kind === 'low') [L.low, L.low2] = [L.low2, L.low]; else { [L.hi, L.next] = [L.next, L.hi]; L.next.view = null; } }
+      if (j.kind === 'hi') ending = { px: l.w * l.h, at: j.at };
       job = null;
     }
   };
@@ -350,8 +359,9 @@
     if (!auto.to || auto.spots !== spots) aim();
     auto.go = Math.min(1, auto.go + dt);
     // never faster than the picture can follow, so it stays sharp
-    const blur = L.hi.view ? L.hi.view.E - view.E : 0;
-    const v = speed * auto.go * Math.min(1, Math.max(0, (2.3 - blur) / 1.2)), d = diff(auto.to, view, view.E), q = 1 - Math.exp(-dt * (.5 + 1.6 * v));
+    const blur = L.hi.view ? L.hi.view.E - view.E + .5 * Math.log2(Math.max(1, 4.5e5 / (L.hi.w * L.hi.h))) : 0, stale = spots.v.E - view.E;
+    const fit = x => Math.min(1, Math.max(0, x)), v = speed * auto.go * fit((2.3 + .28 * speed - blur) / 1.2) * fit((4 - stale) / 1.5);
+    const d = diff(auto.to, view, view.E), q = 1 - Math.exp(-dt * (.5 + 1.6 * v));
     const E = view.E - v * dt; view.E = E; sync();
     view.x += toBig(d[0] * q, E, view.P); view.y += toBig(d[1] * q, E, view.P); ver++;
     if (now - auto.mark > 9000) {                         // too heavy to go on from here: a fresh dive from the top
@@ -365,10 +375,19 @@
     $('auto').textContent = on ? 'עצור' : 'אוטומטי'; $('auto').setAttribute('aria-pressed', on); $('pace').hidden = !on; if (on) hide();
   };
   $('auto').addEventListener('click', () => setAuto(!auto));
-  const pace = $('speed');
-  const read = () => { speed = 2 ** +pace.value; $('rate').textContent = 'פי ' + (2 ** speed).toFixed(speed < 3 ? 1 : 0) + ' בשנייה'; };
-  pace.addEventListener('input', () => { read(); try { localStorage.setItem('fractal-speed', pace.value); } catch {} });
-  try { pace.value = localStorage.getItem('fractal-speed') ?? pace.value; } catch {}
+  const pace = $('speed'), top = $('limit');              // slider value = log2(doublings per second)
+  const keep = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  const read = () => { speed = 2 ** +pace.value; const f = 2 ** speed; $('rate').textContent = 'פי ' + (f < 10 ? f.toFixed(1) : Math.round(f).toLocaleString('en-US')) + ' בשנייה'; };
+  const cap = () => {
+    const v = Math.round(Math.min(1000, Math.max(30, +top.value || 1000)));
+    top.value = v; pace.max = Math.log2(Math.log2(v)); read(); keep('fractal-limit', v);
+  };
+  pace.addEventListener('input', () => { read(); keep('fractal-speed', pace.value); });
+  top.addEventListener('change', cap);
+  top.addEventListener('keydown', e => { if (e.key === 'Enter') top.blur(); });
+  try { top.value = localStorage.getItem('fractal-limit') ?? 1000; } catch {}
+  cap();
+  try { pace.value = localStorage.getItem('fractal-speed') ?? 0; } catch {}
   read();
 
   const label = () => {

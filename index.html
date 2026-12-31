@@ -25,16 +25,18 @@ small{position:fixed;top:21px;left:16px;font-size:13px;pointer-events:none;text-
 #pace{position:fixed;inset-inline:0;bottom:80px;width:min(340px,calc(100% - 32px));margin:auto;padding:10px 18px 6px;border-radius:18px;background:rgb(10 4 32/.72)}
 #pace[hidden]{display:none}
 #pace div{display:flex;justify-content:space-between}
-input{display:block;width:100%;height:40px;margin:0;accent-color:#ffb01f;touch-action:none;cursor:pointer}
+#speed{display:block;width:100%;height:40px;margin:0;accent-color:#ffb01f;touch-action:none;cursor:pointer}
 input:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
+#cap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:6px}
+#limit{width:92px;height:44px;border:1.5px solid rgb(255 255 255/.5);border-radius:12px;background:#0a0420;color:#fff;font:700 16px/1 Rubik,Arial,sans-serif;text-align:center}
 </style>
 </head>
 <body>
 <canvas id="cv" tabindex="0" role="img" aria-label="פרקטל מנדלברוט. צביטה או גלגלת לזום, גרירה להזזה, מקשי פלוס ומינוס לזום"></canvas>
 <div id="depth" dir="ltr">×1</div>
-<small>גרסה 1.1</small>
+<small>גרסה 1.2</small>
 <div id="hint">צובטים עם שתי אצבעות כדי לצלול, ומזיזים עם אצבע אחת</div>
-<div id="pace" hidden><div><label for="speed">מהירות הזום</label><span id="rate"></span></div><input id="speed" type="range" min="-3" max="2.3" step="0.05" value="0"></div>
+<div id="pace" hidden><div><label for="speed">מהירות הזום</label><span id="rate"></span></div><input id="speed" type="range" min="-3" max="3.317" step="any" value="0"><label id="cap">גבול, 30 עד 1000<input id="limit" type="number" inputmode="numeric" min="30" max="1000" step="1" value="1000" dir="ltr"></label></div>
 <nav><button id="auto" type="button" aria-pressed="false">אוטומטי</button><button id="colors" type="button">צבעים</button><button id="home" type="button">מהתחלה</button></nav>
 <script src="fractal.js"></script>
 </body>
